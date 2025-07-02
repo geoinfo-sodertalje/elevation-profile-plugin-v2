@@ -940,6 +940,12 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
       map.addLayer(elevationLayer);
       map.addLayer(selectionLayer);
       map.addControl(profile);
+      const svgDiv = document.createElement('div');
+      svgDiv.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+        <symbol viewBox="0 -960 960 960" id="ic_elevation_24px"><path d="m82-120 258-360h202l298-348v708H82Zm70-233-64-46 172-241h202l188-219 60 52-212 247H300L152-353Zm86 153h522v-412L578-400H380L238-200Zm522 0Z"/></symbol>
+        <symbol viewBox="0 -960 960 960" id="ic_percent_24px"><path d="M300-520q-58 0-99-41t-41-99q0-58 41-99t99-41q58 0 99 41t41 99q0 58-41 99t-99 41Zm0-80q25 0 42.5-17.5T360-660q0-25-17.5-42.5T300-720q-25 0-42.5 17.5T240-660q0 25 17.5 42.5T300-600Zm360 440q-58 0-99-41t-41-99q0-58 41-99t99-41q58 0 99 41t41 99q0 58-41 99t-99 41Zm0-80q25 0 42.5-17.5T720-300q0-25-17.5-42.5T660-360q-25 0-42.5 17.5T600-300q0 25 17.5 42.5T660-240Zm-444 80-56-56 584-584 56 56-584 584Z"/></symbol>
+        </svg>`;
+      document.body.insertBefore(svgDiv, document.body.childNodes[0]);
     },
     onRender() {
     },
