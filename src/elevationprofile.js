@@ -217,8 +217,13 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     return z + 'm';
   };
 
+  const getSlope = function (feature) {
+    const slope = feature.get('slope');
+    return slope ? slope + '%' : '';
+  };
+
   function circleStyleFunction(feature) {
-    return new Style({
+    return [new Style({
       image: new Circle({
         radius: 8,
         fill: new Fill({
@@ -238,7 +243,7 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         offsetX: 10
       }),
       zIndex: Infinity
-    });
+    })];
   };
 
   const selectionStyle = [
@@ -256,7 +261,8 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     })
   ];
 
-  const lineStyle = [
+  function lineStyle(feature) {
+    return [
     new Style({
       stroke: new Stroke({
         color: [255, 255, 255],
@@ -268,8 +274,18 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         color: [0, 0, 0],
         width: 2
       })
-    })
-  ];
+    }),
+    new Style({
+     text: new Text({
+        text: getSlope(feature).toString(),
+        textAlign: 'right',
+        font: 'bold 14px Arial',
+        fill: new Fill({ color: '#000000' }),
+        stroke: new Stroke({ color: '#FFFFFF', width: 3 }),
+        offsetX: -10
+      })
+    }),
+  ]};
 
   function dist2d(p1, p2) {
     var dx = p1[0] - p2[0];
@@ -417,7 +433,6 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
   const elevationPointStyle = function (feature) {
     const geometry = feature.getGeometry();
     const styles = [];
-    lineStyle.forEach(s => styles.push(s));
     let geom;
     if (geometry.getType() === 'MultiLineString') {
       geom = geometry.getLineString(0)
@@ -521,7 +536,13 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         const startCoord = coords[e.index === 0 ? e.index : e.index - 1];
         const endCoord = coords[e.index];
         if (startCoord && endCoord) {
-          ptLine.setGeometry(new LineString([startCoord, endCoord]).transform('EPSG:4326', sourceProj));
+          const newGeom = new LineString([startCoord, endCoord]).transform('EPSG:4326', sourceProj);
+          const newCoords = newGeom.getCoordinates()
+          const dist = dist2d(newCoords[0], newCoords[1]);
+          const dZ = Math.abs(newCoords[0][2] - newCoords[1][2]);
+          const slope = Math.round((1000 * dZ) / dist) / 10;
+          ptLine.set('slope', slope.toString());
+          ptLine.setGeometry(newGeom);
           ptLine.setStyle(lineStyle);
         } else {
           ptLine.setStyle([]);
@@ -691,7 +712,7 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         elevationSource.addFeature(fclone);
       }
       geom.setCoordinates(coords);
-      profile.setGeometry(geom);
+      profile.setGeometry(geom, { projection: 'EPSG:4326' });
       profile.on(["over", "out"], function (e) {
         if (e.type == "over") profile.popup(Math.round(e.coord[2] * 100) / 100 + " m");
         drawPoint(e);
@@ -881,8 +902,6 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         visible: true,
         zIndex: 21
       });
-
-
 
       elevationSource = new VectorSource();
       elevationLayer = new VectorLayer({
