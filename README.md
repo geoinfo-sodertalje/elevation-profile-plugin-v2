@@ -20,6 +20,7 @@ origo.on('load', function(viewer) {
     profileTarget: 'default', // Defaults to a floating element, can be the 'infowindow' of choice or an element id
     useElevationService: false,
     elevationServiceUrl: '', // eg 'origoserver/elevation/3006'
+    overrideZValues: false, // Set true to ignore source Z values and use the elevation service instead
     profileMeasure: false, // make measure features queryable and elevated with the elevationService above
     zoomable: false,
     selectable: true,
@@ -31,6 +32,9 @@ origo.on('load', function(viewer) {
     simplifyMultiple: 1,
     showButtons: true,
     autoClose: true,
+    adaptiveVerticalScale: true, // Add vertical padding automatically for less dramatic long profiles
+    verticalScaleFactor: 2, // Higher values flatten profile visually (default 2)
+    minVerticalRange: 10, // Minimum y-axis range in meters (default 10)
     info: {
       zmin: 'Min höjd',
       zmax: 'Max höjd',

@@ -146,6 +146,7 @@ const simplify = function simplify(geom, tolerance = 1) {
 };
 
 const ElevationProfile = function ElevationProfile(viewer, options = {}) {
+  const overrideZValuesOption = options.overrideZValues ?? options.overrideZvalues ?? false;
   const {
     profileTarget = 'default', // Defaults to a floating element, can be the infowindow or an element id
     useElevationService = false,
@@ -187,7 +188,10 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     width = 480,
     height = 180,
     profileLayers = [],
-    densifyMultiple = 1
+    densifyMultiple = 1,
+    adaptiveVerticalScale = true,
+    verticalScaleFactor = 2,
+    minVerticalRange = 10
   } = options;
 
   let map;
@@ -294,13 +298,21 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
   }
 
   function getHex(c1, c2, weight) {
+    const source1 = Array.isArray(c1) ? c1 : [0, 0, 0];
+    const source2 = Array.isArray(c2) ? c2 : [0, 0, 0];
+    const c10 = Number.isFinite(source1[0]) ? source1[0] : 0;
+    const c11 = Number.isFinite(source1[1]) ? source1[1] : 0;
+    const c12 = Number.isFinite(source1[2]) ? source1[2] : 0;
+    const c20 = Number.isFinite(source2[0]) ? source2[0] : 0;
+    const c21 = Number.isFinite(source2[1]) ? source2[1] : 0;
+    const c22 = Number.isFinite(source2[2]) ? source2[2] : 0;
     var p = weight;
     var w = p * 2 - 1;
     var w1 = (w / 1 + 1) / 2;
     var w2 = 1 - w1;
-    var rgb = [Math.round(c1[0] * w1 + c2[0] * w2),
-    Math.round(c1[1] * w1 + c2[1] * w2),
-    Math.round(c1[2] * w1 + c2[2] * w2)];
+    var rgb = [Math.round(c10 * w1 + c20 * w2),
+    Math.round(c11 * w1 + c21 * w2),
+    Math.round(c12 * w1 + c22 * w2)];
     return rgb;
   }
 
@@ -308,22 +320,26 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     max = undefined;
     min = undefined;
     geom.getCoordinates().forEach(function (p) {
-      max = Math.max(max || -Infinity, p[2]);
-      min = Math.min(min || Infinity, p[2]);
+      const z = p[2] ?? 0;
+      max = Math.max(max || -Infinity, z);
+      min = Math.min(min || Infinity, z);
     });
-    max = Math.round(max / 10 + .4) * 10;
-    min = Math.round(min / 10 - .4) * 10;
+    if (max === min) {
+      max += 1;
+      min -= 1;
+    }
   }
 
   function getGradientColor(p) {
     var l = gradient.length - 1;
+    if (l < 1) { return gradient[0] || [0, 0, 0]; }
     const rel = (p[2] - min) / (max - min);
     var step = 1 / l;
     var res = Math.floor(rel / step);
     if (res < 0) { res = 0 }
-    if (l < res + 1) { res = l - 1 }
+    if (res >= l) { res = l - 1 }
     var firstcolor = gradient[res];
-    var secondcolor = gradient[res + 1];
+    var secondcolor = gradient[Math.min(res + 1, l)];
     var ratio = (rel - (res * step)) / step;
     var result = getHex(secondcolor, firstcolor, ratio);
     return result;
@@ -331,14 +347,15 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
 
   function getSegmentColor(s, e) {
     var l = gradient.length - 1;
+    if (l < 1) { return gradient[0] || [0, 0, 0]; }
     const avg = (s[2] + e[2]) / 2;
     const rel = (avg - min) / (max - min);
     var step = 1 / l;
     var res = Math.floor(rel / step);
     if (res < 0) { res = 0 }
-    if (l < res + 1) { res = l - 1 }
+    if (res >= l) { res = l - 1 }
     var firstcolor = gradient[res];
-    var secondcolor = gradient[res + 1];
+    var secondcolor = gradient[Math.min(res + 1, l)];
     var ratio = (rel - (res * step)) / step;
     var result = getHex(secondcolor, firstcolor, ratio);
     return result;
@@ -353,16 +370,54 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     if (s < sMin) { s = sMin }
     if (s > sMax) { s = sMax }
     var l = gradient.length - 1;
+    if (l < 1) { return gradient[0] || [0, 0, 0]; }
     const rel = (s - sMin) / (sMax - sMin);
     var step = 1 / l;
     var res = Math.floor(rel / step);
     if (res < 0) { res = 0 }
-    if (l < res + 1) { res = l - 1 }
+    if (res >= l) { res = l - 1 }
     var firstcolor = gradient[res];
-    var secondcolor = gradient[res + 1];
+    var secondcolor = gradient[Math.min(res + 1, l)];
     var ratio = (rel - (res * step)) / step;
     var result = getHex(secondcolor, firstcolor, ratio);
     return result;
+  }
+
+  function getNiceGraduation(range, desiredTicks = 5) {
+    const safeRange = Number.isFinite(range) && range > 0 ? range : 1;
+    const safeTicks = Number.isFinite(desiredTicks) && desiredTicks > 1 ? desiredTicks : 5;
+    const rawStep = safeRange / safeTicks;
+    const exponent = Math.floor(Math.log10(rawStep));
+    const fraction = rawStep / (10 ** exponent);
+    let niceFraction;
+    if (fraction <= 1) {
+      niceFraction = 1;
+    } else if (fraction <= 2) {
+      niceFraction = 2;
+    } else if (fraction <= 5) {
+      niceFraction = 5;
+    } else {
+      niceFraction = 10;
+    }
+    return niceFraction * (10 ** exponent);
+  }
+
+  function hasValidZ(geometry) {
+    if (!geometry) {
+      return false;
+    }
+    const layout = geometry.getLayout && geometry.getLayout();
+    if (layout !== 'XYZ' && layout !== 'XYZM') {
+      return false;
+    }
+    let geom;
+    if (geometry.getType() === 'MultiLineString') {
+      geom = geometry.getLineString(0);
+    } else {
+      geom = geometry;
+    }
+    const coords = geom?.getCoordinates?.() || [];
+    return coords.some((c) => Number.isFinite(c?.[2]));
   }
 
   const elevationStyle = function (feature) {
@@ -375,6 +430,10 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         }),
       }),
     ];
+
+    if (!hasValidZ(geometry)) {
+      return styles;
+    }
 
     let geom;
     if (geometry.getType() === 'MultiLineString') {
@@ -433,6 +492,9 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
   const elevationPointStyle = function (feature) {
     const geometry = feature.getGeometry();
     const styles = [];
+    if (!hasValidZ(geometry)) {
+      return styles;
+    }
     let geom;
     if (geometry.getType() === 'MultiLineString') {
       geom = geometry.getLineString(0)
@@ -481,6 +543,9 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         }),
       }),
     ];
+    if (!hasValidZ(geometry)) {
+      return styles;
+    }
     let geom;
     if (geometry.getType() === 'MultiLineString') {
       geom = geometry.getLineString(0)
@@ -525,7 +590,11 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     if (!ptLine) return;
     if (e.type === 'over') {
       let geom;
-      const geometry = profile?._geometry[0];
+      const geometry = profile?._geometry?.[0];
+      if (!geometry) {
+        ptLine.setStyle([]);
+        return;
+      }
       if (geometry.getType() === 'MultiLineString') {
         geom = geometry.getLineString(0)
       } else {
@@ -597,7 +666,7 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
   function addLink(feature, container, target) {
     let targetEl = getTargetEl(target);
     const geom = feature.getGeometry();
-    if ((geom.getType() === 'LineString' || geom.getType() === 'MultiLineString') && (geom.getLayout() === 'XYZ' || geom.getLayout() === 'XYZM')) {
+    if ((geom.getType() === 'LineString' || geom.getType() === 'MultiLineString') && (geom.getLayout() === 'XYZ' || geom.getLayout() === 'XYZM') && !overrideZValuesOption) {
       let li = document.createElement('li');
       let div = document.createElement('div');
       li.appendChild(div);
@@ -617,7 +686,7 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
       });
     } else if ((geom.getType() === 'LineString' || geom.getType() === 'Polygon') && useElevationService && elevationServiceUrl) {
       let lineFeature;
-      //Convert polygon to line
+      // Convert polygon to line
       if (geom.getType() === 'Polygon') {
         lineFeature = new Feature(new LineString(geom.getLinearRing(0).getCoordinates()));
       } else {
@@ -687,10 +756,14 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
     const clone = feature.clone();
     if ((clone.getGeometry().getType() === 'LineString' || clone.getGeometry().getType() === 'MultiLineString') && (clone.getGeometry().getLayout() === 'XYZ' || clone.getGeometry().getLayout() === 'XYZM')) {
       const geom = clone.getGeometry();
+      const zValues = [];
       // Transform to 4326
       const coords = geom.transform(sourceProj, 'EPSG:4326').getCoordinates();
       if (geom.getType() === 'LineString') {
-        coords.forEach(function (c) { c[2] = Math.round(c[2] * 100) / 100 })
+        coords.forEach(function (c) {
+          c[2] = Math.round((c[2] ?? 0) * 100) / 100;
+          zValues.push(c[2]);
+        })
         const fclone = feature.clone();
         if (densifyLines) {
           const densifiedGeom = densify(fclone.getGeometry(), densifyMultiple);
@@ -701,7 +774,10 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
       }
       if (geom.getType() === 'MultiLineString') {
         for (let i = 0; i < coords.length; i++) {
-          coords[i].forEach(function (c) { c[2] = Math.round(c[2] * 100) / 100 })
+          coords[i].forEach(function (c) {
+            c[2] = Math.round((c[2] ?? 0) * 100) / 100;
+            zValues.push(c[2]);
+          })
         }
         const fclone = feature.clone();
         if (densifyLines) {
@@ -712,7 +788,22 @@ const ElevationProfile = function ElevationProfile(viewer, options = {}) {
         elevationSource.addFeature(fclone);
       }
       geom.setCoordinates(coords);
-      profile.setGeometry(geom, { projection: 'EPSG:4326' });
+      if (adaptiveVerticalScale && zValues.length > 1) {
+        const profileMin = Math.min(...zValues);
+        const profileMax = Math.max(...zValues);
+        const profileRange = profileMax - profileMin;
+        const targetRange = Math.max(profileRange * verticalScaleFactor, minVerticalRange);
+        const padding = Math.max((targetRange - profileRange) / 2, 0);
+        profile.setGeometry(geom, {
+          projection: 'EPSG:4326',
+          zmin: profileMin - padding,
+          zmax: profileMax + padding,
+          graduation: getNiceGraduation(targetRange, 5)
+        });
+      } else {
+        const profileRange = zValues.length > 1 ? Math.max(...zValues) - Math.min(...zValues) : minVerticalRange;
+        profile.setGeometry(geom, { projection: 'EPSG:4326', graduation: getNiceGraduation(profileRange, 5) });
+      }
       profile.on(["over", "out"], function (e) {
         if (e.type == "over") profile.popup(Math.round(e.coord[2] * 100) / 100 + " m");
         drawPoint(e);
